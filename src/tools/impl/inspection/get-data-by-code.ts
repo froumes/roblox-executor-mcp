@@ -1,6 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { sendAndWait } from "../../factory.js";
+import { sendAndWait, sendAndWaitJson, type SendAndWaitOptions } from "../../factory.js";
 import { threadContextSchema } from "../../schemas.js";
 
 export default function register(server: McpServer): void {
@@ -24,19 +24,21 @@ export default function register(server: McpServer): void {
           )
           .optional()
           .default(15000),
+        format: z.enum(["luau", "json"]).describe("Use json for machine-readable structured values.").default("luau"),
       }),
     },
-    async ({ code, threadContext, timeout }) => {
+    async ({ code, threadContext, timeout, format }) => {
       console.error(`Executing code in thread ${threadContext}...`);
       const clampedTimeout = Math.min(Math.max(timeout, 1000), 120000);
 
-      return sendAndWait({
-        type: "get-data-by-code",
+      const options: SendAndWaitOptions = {
+        type: format === "json" ? "get-data-by-code-json" : "get-data-by-code",
         data: { source: `setthreadidentity(${threadContext});${code}` },
         timeoutMs: clampedTimeout,
         failureMessage: (response) =>
           "Failed to get data by code. Response: " + JSON.stringify(response),
-      });
+      };
+      return format === "json" ? (await sendAndWaitJson(options)).response : sendAndWait(options);
     }
   );
 }

@@ -1,6 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { setActiveClientId } from "../../../bridge/handlers/shared/registry.js";
+import { getInstanceRole } from "../../../bridge/handlers/shared/communication.js";
 
 export default function register(server: McpServer): void {
   server.registerTool(
@@ -18,7 +19,12 @@ export default function register(server: McpServer): void {
       }),
     },
     async ({ clientId }) => {
-      setActiveClientId(clientId);
+      if (!setActiveClientId(clientId, getInstanceRole() !== "secondary")) {
+        return {
+          content: [{ type: "text" as const, text: `Client is not connected: ${clientId}` }],
+          isError: true,
+        };
+      }
       return {
         content: [{ type: "text" as const, text: `Active client set to ${clientId}.` }],
       };

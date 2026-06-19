@@ -8,7 +8,7 @@ import type {
   RobloxResponse,
   ResponseResolver,
 } from "../../types.js";
-import { getActiveClients, resolveTargetClient } from "./registry.js";
+import { getActiveClientId, resolveTargetClient } from "./registry.js";
 
 // ─── Instance role ────────────────────────────────────────────────────────────
 let instanceRole: InstanceRole = "primary";
@@ -56,7 +56,7 @@ export function SendToClient(target: RobloxClient, message: string): void {
   if (target.transport === "ws" && target.ws && target.ws.readyState === WebSocket.OPEN) {
     target.ws.send(message);
   } else if (target.transport === "http") {
-    target.pendingHttpCommand = message;
+    target.pendingHttpCommands.push(message);
   }
 }
 
@@ -103,7 +103,8 @@ export function SendArbitraryDataToClient(
   type: string,
   data: Record<string, unknown>,
   id?: string,
-  clientId?: string
+  clientId?: string,
+  expectsResponse = true
 ): DispatchResult {
   if (instanceRole === "secondary") {
     if (!relaySocket || relaySocket.readyState !== WebSocket.OPEN) return null;
@@ -112,6 +113,7 @@ export function SendArbitraryDataToClient(
       id: requestId,
       ...data,
       type,
+      expectsResponse,
       ...(clientId ? { targetClientId: clientId } : {}),
     };
     relaySocket.send(JSON.stringify(message));
@@ -119,35 +121,32 @@ export function SendArbitraryDataToClient(
   }
 
   // Primary mode
-  if (clientId !== undefined) {
-    const target = resolveTargetClient(clientId);
+  const selectedClientId = clientId ?? getActiveClientId();
+  if (selectedClientId !== undefined) {
+    const target = resolveTargetClient(selectedClientId);
     if (!target) return "INVALID_CLIENT";
 
     const requestId = id ?? crypto.randomUUID();
     const message = { id: requestId, ...data, type };
-    requestToClientId.set(requestId, target.clientId);
+    if (expectsResponse) requestToClientId.set(requestId, target.clientId);
     SendToClient(target, JSON.stringify(message));
     return requestId;
   }
 
-  // No clientId: broadcast to all active clients (most recent wins for routing)
-  const activeClients = getActiveClients();
-  if (activeClients.length === 0) return null;
-
+  const target = resolveTargetClient();
+  if (!target) return null;
   const requestId = id ?? crypto.randomUUID();
-  const message = { id: requestId, ...data, type };
-
-  for (const target of activeClients) {
-    requestToClientId.set(requestId, target.clientId);
-    SendToClient(target, JSON.stringify(message));
-  }
-
+  if (expectsResponse) requestToClientId.set(requestId, target.clientId);
+  SendToClient(target, JSON.stringify({ id: requestId, ...data, type, expectsResponse }));
   return requestId;
 }
 
 // ─── Route a response from a Roblox client ────────────────────────────────────
-export function handleRobloxResponse(data: RobloxResponse): void {
+export function handleRobloxResponse(data: RobloxResponse, respondingClientId?: string): void {
   if (!data.id) return;
+
+  const expectedClientId = requestToClientId.get(data.id);
+  if (expectedClientId && respondingClientId !== expectedClientId) return;
 
   // If the request originated from a relayed secondary, forward it back.
   const originRelay = relayRequestOrigin.get(data.id);

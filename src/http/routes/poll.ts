@@ -18,9 +18,8 @@ export function GET(_req: IncomingMessage, res: ServerResponse, url: URL): void 
 
   client.lastHttpPoll = Date.now();
 
-  if (client.pendingHttpCommand) {
-    const cmd = client.pendingHttpCommand;
-    client.pendingHttpCommand = null;
+  if (client.pendingHttpCommands.length > 0) {
+    const cmd = client.pendingHttpCommands.shift()!;
     res.writeHead(200, { "Content-Type": "application/json" });
     res.end(cmd);
   } else {

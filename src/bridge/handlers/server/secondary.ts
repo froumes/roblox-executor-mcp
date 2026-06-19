@@ -1,5 +1,5 @@
 import { WebSocket } from "ws";
-import { WS_PORT } from "../../../config.js";
+import { BRIDGE_TOKEN, WS_PORT } from "../../../config.js";
 import {
   resetSecondaryState,
   secondaryResponseResolvers,
@@ -18,7 +18,10 @@ export function startAsSecondary(
 
   console.error(`[Secondary] Connecting to primary relay at ${relayUrl} ...`);
 
-  const socket = new WebSocket(relayUrl);
+  const authenticatedRelayUrl = BRIDGE_TOKEN
+    ? `${relayUrl}${relayUrl.includes("?") ? "&" : "?"}token=${encodeURIComponent(BRIDGE_TOKEN)}`
+    : relayUrl;
+  const socket = new WebSocket(authenticatedRelayUrl);
   setRelaySocket(socket);
 
   let everConnected = false;

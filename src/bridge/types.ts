@@ -12,7 +12,7 @@ export interface RobloxClient {
   transport: "ws" | "http";
   ws?: WebSocket;
   lastHttpPoll: number;
-  pendingHttpCommand: string | null;
+  pendingHttpCommands: string[];
 }
 
 export interface RobloxResponse {

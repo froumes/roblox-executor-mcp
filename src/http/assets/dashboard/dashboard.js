@@ -1,3 +1,12 @@
+const bridgeToken = new URLSearchParams(window.location.search).get('token') || sessionStorage.getItem('robloxMcpToken') || '';
+if (bridgeToken) sessionStorage.setItem('robloxMcpToken', bridgeToken);
+const nativeFetch = window.fetch.bind(window);
+window.fetch = (input, init = {}) => {
+    const headers = new Headers(init.headers || {});
+    if (bridgeToken) headers.set('Authorization', `Bearer ${bridgeToken}`);
+    return nativeFetch(input, { ...init, headers });
+};
+
 /* ── State ────────────────────────────────────────────────── */
 let selectedClientId = null;
 let currentView = 'clients';

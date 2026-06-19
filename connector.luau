@@ -5,6 +5,20 @@ end
 
 --// Variables \\--
 local BridgeURL = getgenv().BridgeURL or ... or "localhost:16384"
+local BridgeToken = getgenv().BridgeToken or ""
+
+local function BridgeUrl(path)
+    if BridgeToken == "" then return "http://" .. BridgeURL .. path end
+    local separator = string.find(path, "?", 1, true) and "&" or "?"
+    return "http://" .. BridgeURL .. path .. separator .. "token=" .. game:GetService("HttpService"):UrlEncode(BridgeToken)
+end
+
+local function BridgeHeaders(contentType)
+    local headers = {}
+    if contentType then headers["Content-Type"] = contentType end
+    if BridgeToken ~= "" then headers["X-Roblox-MCP-Token"] = BridgeToken end
+    return headers
+end
 
 --// Libraries \\--
 
@@ -224,8 +238,9 @@ local BaseBridge = {}; do
             local response
             local thread = task.spawn(function()
                 local success, data = pcall(request, {
-                    Url = "http://" .. BridgeURL,
-                    Method = "GET"
+                    Url = BridgeUrl("/"),
+                    Method = "GET",
+                    Headers = BridgeHeaders()
                 })
 
                 if success then
@@ -283,7 +298,8 @@ local WebSocketBridge = setmetatable({}, {__index = BaseBridge}); do
         local wsConnection = nil
         local connectionThread = task.spawn(function()
             local success, result = pcall(function()
-                return WebSocket.connect("ws://" .. BridgeURL)
+                local suffix = BridgeToken ~= "" and ("?token=" .. HttpService:UrlEncode(BridgeToken)) or ""
+                return WebSocket.connect("ws://" .. BridgeURL .. suffix)
             end)
             if success then
                 wsConnection = result
@@ -393,9 +409,9 @@ local HTTPBridge = setmetatable({}, {__index = BaseBridge}); do
         --// Register with the server \\--
         pcall(function()
             local regResponse = request({
-                Url = "http://" .. BridgeURL .. "/register",
+                Url = BridgeUrl("/register"),
                 Method = "POST",
-                Headers = { ["Content-Type"] = "application/json" },
+                Headers = BridgeHeaders("application/json"),
                 Body = HttpService:JSONEncode(GetRegistrationInfo()),
             })
             if regResponse.StatusCode == 200 and regResponse.Body then
@@ -410,13 +426,14 @@ local HTTPBridge = setmetatable({}, {__index = BaseBridge}); do
             
             while self.Connected do
                 local success, _ = pcall(function()
-                    local pollUrl = "http://" .. BridgeURL .. "/poll"
+                    local pollUrl = BridgeUrl("/poll")
                     if self.ClientId then
-                        pollUrl = pollUrl .. "?clientId=" .. self.ClientId
+                        pollUrl = pollUrl .. (string.find(pollUrl, "?", 1, true) and "&" or "?") .. "clientId=" .. self.ClientId
                     end
                     local response = request({
                         Url = pollUrl,
-                        Method = "GET"
+                        Method = "GET",
+                        Headers = BridgeHeaders()
                     })
 
                     --// Server might be down \\--
@@ -441,13 +458,13 @@ local HTTPBridge = setmetatable({}, {__index = BaseBridge}); do
                             if result == nil then return end
                             
                             --// Send response back \\--
+                            local responsePayload = table.clone(result)
+                            responsePayload.clientId = self.ClientId
                             request({
-                                Url = "http://" .. BridgeURL .. "/respond",
+                                Url = BridgeUrl("/respond"),
                                 Method = "POST",
-                                Headers = {
-                                    ["Content-Type"] = "application/json"
-                                },
-                                Body = HttpService:JSONEncode(result)
+                                Headers = BridgeHeaders("application/json"),
+                                Body = HttpService:JSONEncode(responsePayload)
                             })
                         end)
                     end
@@ -622,6 +639,8 @@ local UploadFlushInterval = 0.5
 local UploadMaxAttempts = 3
 local BytecodeTimeoutSeconds = 3
 local DecompileTimeoutSeconds = 12
+local PersistentSourceCache = getgenv().RobloxMcpSourceCache or {}
+getgenv().RobloxMcpSourceCache = PersistentSourceCache
 local MarkScriptProcessed
 local ActiveBridge = nil
 
@@ -639,11 +658,9 @@ local function UploadScriptSourceBatch(clientId, scripts, hasFinishedMapping)
     if not IsScriptMappingTransportReady(clientId) then return false end
 
     local ok, response = pcall(request, {
-        Url = "http://" .. BridgeURL .. "/script-sources",
+        Url = BridgeUrl("/script-sources"),
         Method = "POST",
-        Headers = {
-            ["Content-Type"] = "application/json"
-        },
+        Headers = BridgeHeaders("application/json"),
         Body = HttpService:JSONEncode({
             clientId = clientId,
             scripts = scripts or {},
@@ -741,6 +758,14 @@ local function DecompileScriptSource(script)
     end)
     if not success then return nil, bytecode end
 
+    local cacheKey
+    local cryptLibrary = getgenv().crypt or getgenv().syn and getgenv().syn.crypt
+    if cryptLibrary and type(cryptLibrary.hash) == "function" then
+        local ok, digest = pcall(cryptLibrary.hash, bytecode, "sha256")
+        if ok then cacheKey = tostring(game.PlaceId) .. ":" .. tostring(game.PlaceVersion) .. ":" .. digest end
+    end
+    if cacheKey and PersistentSourceCache[cacheKey] then return PersistentSourceCache[cacheKey] end
+
     for attempt = 1, 3 do
         local success, decompOutput = RunWithTimeout(DecompileTimeoutSeconds, function()
             return decompile(script)
@@ -754,6 +779,7 @@ local function DecompileScriptSource(script)
             continue
         end
 
+        if cacheKey then PersistentSourceCache[cacheKey] = decompOutput end
         return decompOutput
     end
 
@@ -969,6 +995,43 @@ local function WaitForBridgeClientId(Bridge)
     return nil
 end
 
+local function SerializeBridgeValue(value, depth, seen)
+    depth = depth or 0
+    seen = seen or {}
+    if depth > 8 then return { __type = "Truncated", value = tostring(value) } end
+
+    local valueType = typeof(value)
+    if valueType == "nil" or valueType == "boolean" or valueType == "string" then return value end
+    if valueType == "number" then
+        if value ~= value or value == math.huge or value == -math.huge then return tostring(value) end
+        return value
+    end
+    if valueType == "Instance" then
+        local result = { __type = "Instance", name = value.Name, className = value.ClassName }
+        pcall(function() result.path = value:GetFullName() end)
+        pcall(function() result.debugId = value:GetDebugId() end)
+        return result
+    end
+    if valueType == "table" then
+        if seen[value] then return { __type = "Cycle" } end
+        seen[value] = true
+        local result = {}
+        for key, child in value do
+            result[tostring(key)] = SerializeBridgeValue(child, depth + 1, seen)
+        end
+        seen[value] = nil
+        return result
+    end
+    if valueType == "Vector2" or valueType == "Vector3" or valueType == "Color3" then
+        return { __type = valueType, x = value.X or value.R, y = value.Y or value.G, z = value.Z or value.B }
+    end
+    return { __type = valueType, value = tostring(value) }
+end
+
+local function EncodeBridgeJson(value)
+    return HttpService:JSONEncode(SerializeBridgeValue(value))
+end
+
 --// Main Loop \\--
 while true do
     local success, Bridge = pcall(CreateBridge)
@@ -1001,6 +1064,131 @@ while true do
             setthreadidentity(8)
             loadstring(data.source)()
         end)
+    end)
+
+    Bridge:BindToTypeRaw("get-capabilities", function()
+        local capabilities = {
+            decompile = type(decompile) == "function",
+            getscriptbytecode = type(getscriptbytecode) == "function",
+            getgc = type(getgc) == "function",
+            getconnections = type(getconnections) == "function",
+            getnilinstances = type(getnilinstances) == "function",
+            firesignal = type(firesignal) == "function",
+            fireclickdetector = type(fireclickdetector) == "function",
+            hookfunction = type(hookfunction) == "function",
+            hookmetamethod = type(hookmetamethod) == "function",
+            setthreadidentity = type(setthreadidentity) == "function",
+            request = type(request) == "function",
+            readfile = type(readfile) == "function",
+            writefile = type(writefile) == "function",
+            listfiles = type(listfiles) == "function",
+        }
+        capabilities.websocketEnabled = WebSocketAvailable
+        capabilities.transport = Bridge.WebSocket and "websocket" or "http"
+        capabilities.executor = identifyexecutor and identifyexecutor() or "Unknown"
+        return EncodeBridgeJson(capabilities)
+    end)
+
+    Bridge:BindToTypeRaw("inspect-instance", function(data)
+        local instance = loadstring("return " .. data.path)()
+        assert(typeof(instance) == "Instance", "Path did not resolve to an Instance")
+        local properties = {}
+        local requested = data.properties or { "Name", "ClassName", "Parent", "Archivable" }
+        for _, property in requested do
+            local ok, value = pcall(function() return instance[property] end)
+            if ok then properties[property] = value end
+        end
+        local signals = {}
+        if type(getconnections) == "function" then
+            for _, signalName in data.signals or {} do
+                local ok, connections = pcall(function() return getconnections(instance[signalName]) end)
+                if ok then signals[signalName] = #connections end
+            end
+        end
+        local children = {}
+        for index, child in instance:GetChildren() do
+            if index > (data.maxChildren or 50) then break end
+            children[index] = child
+        end
+        return EncodeBridgeJson({
+            instance = instance,
+            properties = properties,
+            attributes = instance:GetAttributes(),
+            tags = instance:GetTags(),
+            children = children,
+            connectionCounts = signals,
+        })
+    end)
+
+    Bridge:BindToTypeRaw("snapshot-instances", function(data)
+        local root = loadstring("return " .. (data.root or "game"))()
+        assert(typeof(root) == "Instance", "Root did not resolve to an Instance")
+        local matches = data.selector and root:QueryDescendants(data.selector) or root:GetDescendants()
+        local output = {}
+        for index, instance in matches do
+            if index > (data.limit or 500) then break end
+            local values = {}
+            for _, property in data.properties or { "Name", "ClassName", "Parent" } do
+                local ok, value = pcall(function() return instance[property] end)
+                if ok then values[property] = value end
+            end
+            output[index] = { instance = instance, properties = values, attributes = instance:GetAttributes() }
+        end
+        return EncodeBridgeJson(output)
+    end)
+
+    Bridge:BindToTypeRaw("watch-property", function(data)
+        local instance = loadstring("return " .. data.path)()
+        assert(typeof(instance) == "Instance", "Path did not resolve to an Instance")
+        local before = instance[data.property]
+        local changed = false
+        local connection = instance:GetPropertyChangedSignal(data.property):Connect(function() changed = true end)
+        local started = os.clock()
+        while not changed and os.clock() - started < (data.timeoutSeconds or 10) do task.wait(0.05) end
+        connection:Disconnect()
+        return EncodeBridgeJson({ changed = changed, before = before, after = instance[data.property], elapsed = os.clock() - started })
+    end)
+
+    Bridge:BindToTypeRaw("get-console-delta", function(data)
+        local logs = LogService:GetLogHistory()
+        local cursor = math.max(0, tonumber(data.cursor) or 0)
+        local output = {}
+        for index = cursor + 1, #logs do
+            local entry = logs[index]
+            if not data.filter or data.filter == "" or string.find(entry.message, data.filter, 1, true) then
+                output[#output + 1] = { index = index, message = entry.message, level = entry.messageType.Name, timestamp = entry.timestamp }
+            end
+            if #output >= (data.limit or 100) then break end
+        end
+        return EncodeBridgeJson({ cursor = #logs, entries = output })
+    end)
+
+    local ExecutionJobs = {}
+    local ExecutionJobThreads = {}
+    Bridge:BindToTypeRaw("start-execution-job", function(data)
+        local jobId = HttpService:GenerateGUID(false)
+        ExecutionJobs[jobId] = { id = jobId, status = "running", startedAt = os.clock() }
+        ExecutionJobThreads[jobId] = task.spawn(function()
+            local ok, result = pcall(function() return table.pack(loadstring(data.source)()) end)
+            local job = ExecutionJobs[jobId]
+            if not job or job.status == "cancelled" then return end
+            job.status = ok and "done" or "error"
+            job.finishedAt = os.clock()
+            if ok then job.result = result else job.error = tostring(result) end
+            ExecutionJobThreads[jobId] = nil
+        end)
+        return EncodeBridgeJson(ExecutionJobs[jobId])
+    end)
+    Bridge:BindToTypeRaw("get-execution-job", function(data)
+        return EncodeBridgeJson(ExecutionJobs[data.jobId] or { id = data.jobId, status = "missing" })
+    end)
+    Bridge:BindToTypeRaw("cancel-execution-job", function(data)
+        local job = ExecutionJobs[data.jobId]
+        if job and job.status == "running" then
+            job.status = "cancelled"; job.finishedAt = os.clock()
+            if ExecutionJobThreads[data.jobId] then pcall(task.cancel, ExecutionJobThreads[data.jobId]); ExecutionJobThreads[data.jobId] = nil end
+        end
+        return EncodeBridgeJson(job or { id = data.jobId, status = "missing" })
     end)
 
     Bridge:BindToTypeRaw("get-console-output", function(data)
@@ -1066,6 +1254,11 @@ while true do
         local dataOutput = table.pack(loadstring(data.source)())
 
         return dataOutput
+    end)
+
+    Bridge:BindToTypeRaw("get-data-by-code-json", function(data)
+        setthreadidentity(8)
+        return EncodeBridgeJson(table.pack(loadstring(data.source)()))
     end)
 
     Bridge:BindToTypeRaw("get-script-content", function(data)
@@ -1366,6 +1559,41 @@ while true do
             count = #allResults,
             results = allResults
         }
+    end)
+
+    Bridge:BindToTypeRaw("export-remote-logs", function(data)
+        local Cobalt = getgenv().Cobalt
+        assert(Cobalt and Cobalt.shared and Cobalt.shared.Logs, "Cobalt remote spy is not loaded")
+        local exported = {}
+        local schemas = {}
+        local function scan(logTable, direction)
+            for remote, log in logTable do
+                if typeof(remote) ~= "Instance" then continue end
+                if data.remoteNameFilter and data.remoteNameFilter ~= "" and not string.find(string.lower(remote.Name), string.lower(data.remoteNameFilter), 1, true) then continue end
+                local schemaKey = direction .. ":" .. remote:GetFullName() .. ":" .. tostring(log.Method)
+                schemas[schemaKey] = schemas[schemaKey] or { remote = remote, direction = direction, method = log.Method, argumentTypes = {} }
+                local startIndex = math.max(1, #log.Calls - (data.maxCallsPerRemote or 25) + 1)
+                for index = startIndex, #log.Calls do
+                    local call = log.Calls[index]
+                    local types = {}
+                    for argumentIndex, argument in call.Arguments or {} do
+                        types[tostring(argumentIndex)] = typeof(argument)
+                    end
+                    for argumentIndex, argumentType in types do
+                        local counts = schemas[schemaKey].argumentTypes[argumentIndex] or {}
+                        counts[argumentType] = (counts[argumentType] or 0) + 1
+                        schemas[schemaKey].argumentTypes[argumentIndex] = counts
+                    end
+                    exported[#exported + 1] = { remote = remote, direction = direction, method = log.Method, index = index, arguments = call.Arguments, argumentTypes = types, line = call.Line }
+                    if #exported >= (data.limit or 500) then return true end
+                end
+            end
+            return false
+        end
+        local direction = data.direction or "Both"
+        if direction == "Outgoing" or direction == "Both" then if scan(Cobalt.shared.Logs.Outgoing, "Outgoing") then return EncodeBridgeJson({ logs = exported, schemas = schemas }) end end
+        if direction == "Incoming" or direction == "Both" then scan(Cobalt.shared.Logs.Incoming, "Incoming") end
+        return EncodeBridgeJson({ logs = exported, schemas = schemas })
     end)
 
     Bridge:BindToType("clear-remote-spy-logs", function(data)

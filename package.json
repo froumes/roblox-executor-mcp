@@ -1,6 +1,6 @@
 {
   "name": "roblox-mcp-server",
-  "version": "1.0.0",
+  "version": "2.1.0",
   "description": "An MCP server for interacting with Roblox Game Clients",
   "type": "module",
   "main": "dist/index.js",
@@ -14,6 +14,7 @@
   ],
   "scripts": {
     "build": "node scripts/clean-dist.mjs && tsc && node scripts/copy-assets.mjs",
+    "test": "npm run build && node --test dist/bridge/bridge.test.js dist/bridge/script-source-store.test.js dist/session/recorder.test.js",
     "install:harness": "node scripts/install-harnesses.mjs",
     "install:harnesses": "node scripts/install-harnesses.mjs",
     "getscript": "node scripts/install-harnesses.mjs --get-script",
@@ -23,15 +24,15 @@
   },
   "keywords": [],
   "author": "",
-  "license": "ISC",
+  "license": "MIT",
   "packageManager": "pnpm@10.27.0",
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.25.1",
-    "ws": "^8.18.3",
-    "zod": "^4.3.4"
+    "@modelcontextprotocol/sdk": "^1.29.0",
+    "ws": "^8.21.0",
+    "zod": "^4.4.3"
   },
   "devDependencies": {
-    "@types/node": "^25.0.3",
+    "@types/node": "^25.9.4",
     "@types/ws": "^8.18.1",
     "ts-node": "^10.9.2",
     "typescript": "^5.9.3"
