@@ -13,12 +13,20 @@ import registerScriptGrep from "./impl/inspection/script-grep.js";
 import registerSemanticSearchScripts from "./impl/inspection/semantic-search-scripts.js";
 import registerGetGameInfo from "./impl/inspection/get-game-info.js";
 import registerGetDescendantsTree from "./impl/inspection/get-descendants-tree.js";
+import registerGetCapabilities from "./impl/inspection/get-capabilities.js";
+import registerInspectInstance from "./impl/inspection/inspect-instance.js";
+import registerSnapshots from "./impl/inspection/snapshots.js";
+import registerWatchProperty from "./impl/inspection/watch-property.js";
+import registerConsoleSubscribe from "./impl/inspection/console-subscribe.js";
+import registerExecutionJobs from "./impl/execution/jobs.js";
+import registerSessionRecording from "./impl/session/recording.js";
 
 import registerEnsureRemoteSpy from "./impl/remote-spy/ensure-remote-spy.js";
 import registerGetRemoteSpyLogs from "./impl/remote-spy/get-remote-spy-logs.js";
 import registerClearRemoteSpyLogs from "./impl/remote-spy/clear-remote-spy-logs.js";
 import registerBlockRemote from "./impl/remote-spy/block-remote.js";
 import registerIgnoreRemote from "./impl/remote-spy/ignore-remote.js";
+import registerExportRemoteLogs from "./impl/remote-spy/export-remote-logs.js";
 
 import registerTypeTextBox from "./impl/gui/type-text-box.js";
 import registerClickButton from "./impl/gui/click-button.js";
@@ -42,12 +50,20 @@ export function registerAllTools(server: McpServer): void {
   registerSemanticSearchScripts(server);
   registerGetGameInfo(server);
   registerGetDescendantsTree(server);
+  registerGetCapabilities(server);
+  registerInspectInstance(server);
+  registerSnapshots(server);
+  registerWatchProperty(server);
+  registerConsoleSubscribe(server);
+  registerExecutionJobs(server);
+  registerSessionRecording(server);
 
   registerEnsureRemoteSpy(server);
   registerGetRemoteSpyLogs(server);
   registerClearRemoteSpyLogs(server);
   registerBlockRemote(server);
   registerIgnoreRemote(server);
+  registerExportRemoteLogs(server);
 
   registerTypeTextBox(server);
   registerClickButton(server);

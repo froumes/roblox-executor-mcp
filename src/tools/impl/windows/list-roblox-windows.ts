@@ -1,6 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { BASE_URL, WS_PORT } from "../../../config.js";
+import { BASE_URL, BRIDGE_TOKEN, WS_PORT } from "../../../config.js";
 import { getInstanceRole } from "../../../bridge/handlers/shared/communication.js";
 import {
   enumRobloxWindows,
@@ -22,7 +22,7 @@ export default function register(server: McpServer): void {
         try {
           const primaryBase = BASE_URL ? BASE_URL.replace(/\/$/, "") : `http://localhost:${WS_PORT}`;
           const targetUrl = primaryBase + "/api/windows";
-          const resp = await fetch(targetUrl);
+          const resp = await fetch(targetUrl, { headers: BRIDGE_TOKEN ? { Authorization: `Bearer ${BRIDGE_TOKEN}` } : {} });
           const result = (await resp.json()) as { windows?: RobloxWindowInfo[]; error?: string };
 
           if (result.error) {
@@ -61,7 +61,7 @@ export default function register(server: McpServer): void {
           content: [
             {
               type: "text" as const,
-              text: "Window enumeration is only supported on Windows. Current platform: " + process.platform,
+              text: "Window enumeration is unavailable on this platform or required capture utilities are missing: " + process.platform,
             },
           ],
           isError: true,

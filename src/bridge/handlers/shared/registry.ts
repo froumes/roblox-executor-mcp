@@ -13,13 +13,16 @@ export function getActiveClientId(): string | undefined {
   return activeClientId;
 }
 
-export function setActiveClientId(clientId: string): void {
+export function setActiveClientId(clientId: string, validate = true): boolean {
+  if (validate && !resolveTargetClient(clientId)) return false;
   activeClientId = clientId;
+  return true;
 }
 
 export function resetRegistry(): void {
   clientRegistry.clear();
   wsToClientId.clear();
+  activeClientId = undefined;
 }
 
 export function registerClient(info: {
@@ -42,7 +45,7 @@ export function registerClient(info: {
     transport: info.transport,
     ws: info.ws,
     lastHttpPoll: Date.now(),
-    pendingHttpCommand: null,
+    pendingHttpCommands: [],
   };
   clientRegistry.set(clientId, entry);
   if (info.ws) {
@@ -60,6 +63,7 @@ export function unregisterClient(clientId: string): void {
     wsToClientId.delete(entry.ws);
   }
   clientRegistry.delete(clientId);
+  if (activeClientId === clientId) activeClientId = undefined;
   clearScriptSourceIndex(clientId);
   console.error(`[Registry] Client unregistered: ${clientId}`);
 }

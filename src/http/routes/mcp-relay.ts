@@ -14,6 +14,7 @@ interface RelayMessage {
   id?: string;
   type?: string;
   targetClientId?: string;
+  expectsResponse?: boolean;
   [key: string]: unknown;
 }
 
@@ -36,7 +37,7 @@ export function WS(ws: WebSocket): void {
         return;
       }
 
-      if (message.id) {
+      if (message.id && message.expectsResponse !== false) {
         relayRequestOrigin.set(message.id, ws);
       }
 
@@ -47,7 +48,7 @@ export function WS(ws: WebSocket): void {
 
       const target = resolveTargetClient(targetClientId);
       if (target) {
-        if (message.id) requestToClientId.set(message.id, target.clientId);
+        if (message.id && message.expectsResponse !== false) requestToClientId.set(message.id, target.clientId);
         SendToClient(target, JSON.stringify(message));
       } else if (message.id) {
         relayRequestOrigin.delete(message.id);

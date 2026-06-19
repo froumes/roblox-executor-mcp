@@ -24,6 +24,8 @@ export function WS(ws: WebSocket): void {
       const data = JSON.parse(rawData.toString()) as RegisterMessage | RobloxResponse;
 
       if ((data as RegisterMessage).type === "register") {
+        const previousClientId = getClientIdByWs(ws);
+        if (previousClientId) unregisterClient(previousClientId);
         const info = data as RegisterMessage;
         const clientId = registerClient({
           username: info.username || "Unknown",
@@ -38,7 +40,7 @@ export function WS(ws: WebSocket): void {
         return;
       }
 
-      handleRobloxResponse(data as RobloxResponse);
+      handleRobloxResponse(data as RobloxResponse, getClientIdByWs(ws));
     } catch (e) {
       console.error("[Primary] Error parsing Roblox WS message:", e);
     }

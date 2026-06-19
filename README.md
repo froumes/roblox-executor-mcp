@@ -23,7 +23,12 @@ Use it to see connected Roblox clients, inspect scripts, run tools, view server 
 - **Instance Search** — CSS-like selectors and hierarchy trees.
 - **Remote Spy** — Intercept, log, block, and ignore Remotes/Bindables via [Cobalt](https://github.com/notpoiu/cobalt).
 - **GUI Interaction** — Click buttons and type into text boxes.
-- **Screenshot** — Capture Roblox window screenshots (Windows only).
+- **Structured Inspection** — Inspect instances, attributes, tags, selected properties, and executor capabilities as JSON.
+- **State Snapshots** — Capture and diff filtered instance state without repeatedly dumping the full hierarchy.
+- **Streaming Diagnostics** — Read console deltas with cursors and wait for property changes.
+- **Tracked Execution** — Start, inspect, and cancel background Luau jobs.
+- **Session Traces** — Record, inspect, and export MCP dispatch/response sessions.
+- **Cross-platform Screenshots** — Capture Roblox windows on Windows, macOS, and supported Linux desktops.
 - **Multi-Client** — Connect multiple Roblox clients at once.
 - **Primary / Secondary** — Multiple MCP instances auto-coordinate with automatic promotion. Supports remote relaying via `--baseurl`. See [Advanced](docs/advanced.md).
 
@@ -93,7 +98,9 @@ The installer prints this for you. Put it in your executor or Auto Execute:
 
 ```lua
 local bridgeUrl = getgenv().BridgeURL or "localhost:16384"
-loadstring(game:HttpGet("http://" .. bridgeUrl .. "/script.luau"))()
+local bridgeToken = getgenv().BridgeToken or ""
+local tokenQuery = bridgeToken ~= "" and ("?token=" .. game:GetService("HttpService"):UrlEncode(bridgeToken)) or ""
+loadstring(game:HttpGet("http://" .. bridgeUrl .. "/script.luau" .. tokenQuery))()
 ```
 
 **Optional settings** (set before the `loadstring`):
@@ -102,7 +109,18 @@ loadstring(game:HttpGet("http://" .. bridgeUrl .. "/script.luau"))()
 getgenv().BridgeURL = "10.0.0.4:16384"                  -- default: localhost:16384
 getgenv().DisableWebSocket = true                        -- force HTTP polling
 getgenv().DisableInitialScriptDecompMapping = true       -- skip initial decompilation
+getgenv().BridgeToken = "replace-with-a-long-secret"     -- required for authenticated/LAN bridges
 ```
+
+The server binds to `127.0.0.1` by default. For LAN use, set both variables before starting it:
+
+```bash
+ROBLOX_MCP_HOST=0.0.0.0 ROBLOX_MCP_TOKEN='replace-with-a-long-random-secret' npm start
+```
+
+When authentication is enabled, open the dashboard once with `http://localhost:16384/?token=...`; the token is retained in session storage for dashboard API requests.
+
+See [Tool Reference](docs/tools.md) for the complete inspection, execution, recording, remote-analysis, and screenshot tool surface.
 
 After the MCP server starts and Roblox connects, open the dashboard:
 
@@ -116,7 +134,7 @@ Have a suggestion or need help? Join the [Discord server](https://discord.gg/FJc
 
 ## Security
 
-> **This server allows arbitrary code execution.** Only use with AI clients you trust. Port `16384` has no authentication — **never expose it to the internet.** For cross-machine setups, use a local network, VPN, or SSH tunnel. See [Advanced](docs/advanced.md) for details.
+> **This server allows arbitrary code execution.** Only use with AI clients you trust. It is loopback-only by default; non-loopback binding requires `ROBLOX_MCP_TOKEN`. Do not expose it directly to the internet. For cross-machine setups, prefer a VPN or SSH tunnel. See [Advanced](docs/advanced.md) for details.
 
 ## License
 

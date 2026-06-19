@@ -1,6 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { BASE_URL, WS_PORT } from "../../../config.js";
+import { BASE_URL, BRIDGE_TOKEN, WS_PORT } from "../../../config.js";
 import { getInstanceRole } from "../../../bridge/handlers/shared/communication.js";
 import {
   isSupported,
@@ -14,7 +14,7 @@ export default function register(server: McpServer): void {
     {
       title: "Take a screenshot of a Roblox window",
       description:
-        "Capture an actual OS screenshot of a Roblox window via Windows APIs. Provide pid when multiple windows are open; secondary servers relay capture to the primary host.",
+        "Capture an OS screenshot of a Roblox window on Windows, macOS, or supported Linux desktops. Provide pid when multiple windows are open.",
       inputSchema: z.object({
         pid: z
           .number()
@@ -32,7 +32,7 @@ export default function register(server: McpServer): void {
           const targetUrl = primaryBase + "/api/screenshot";
           const resp = await fetch(targetUrl, {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: { "Content-Type": "application/json", ...(BRIDGE_TOKEN ? { Authorization: `Bearer ${BRIDGE_TOKEN}` } : {}) },
             body: JSON.stringify({ pid }),
           });
           const result = (await resp.json()) as ScreenshotResult;
@@ -56,7 +56,7 @@ export default function register(server: McpServer): void {
             {
               type: "text" as const,
               text:
-                "Error: The screenshot-window tool is only available on Windows. The current platform is: " +
+                "Error: Window capture is unavailable or missing required OS utilities. Current platform: " +
                 process.platform,
             },
           ],

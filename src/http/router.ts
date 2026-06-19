@@ -3,6 +3,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { IncomingMessage, ServerResponse } from "http";
 import type { WebSocket } from "ws";
+import { isAuthorized } from "./auth.js";
 import {
   HTTP_METHODS,
   type HttpMethod,
@@ -126,6 +127,13 @@ export function loadRoutes(): Promise<void> {
 
 export async function dispatchHttp(req: IncomingMessage, res: ServerResponse): Promise<void> {
   const url = new URL(req.url || "/", `http://localhost`);
+  const publicDashboardAsset = req.method === "GET" && ["/", "/dashboard.js", "/dashboard.css", "/luau.svg"].includes(url.pathname);
+
+  if (!publicDashboardAsset && !isAuthorized(req, url)) {
+    res.writeHead(401, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ error: "Unauthorized" }));
+    return;
+  }
 
   for (const route of httpRoutes) {
     if (route.path === url.pathname && route.method === req.method) {
@@ -147,7 +155,12 @@ export async function dispatchHttp(req: IncomingMessage, res: ServerResponse): P
 }
 
 export function dispatchWs(ws: WebSocket, req: IncomingMessage): void {
-  const urlPath = req.url || "/";
+  const url = new URL(req.url || "/", "http://localhost");
+  if (!isAuthorized(req, url)) {
+    ws.close(1008, "Unauthorized");
+    return;
+  }
+  const urlPath = url.pathname;
   const match = wsRoutes.find((r) => r.path === urlPath);
   if (match) {
     match.handler(ws, req);

@@ -5,8 +5,9 @@ import {
 } from "../bridge/handlers/shared/communication.js";
 import { getActiveClientId } from "../bridge/handlers/shared/registry.js";
 import { RobloxResponse } from "../bridge/types.js";
-import { BASE_URL, WS_PORT } from "../config.js";
+import { BASE_URL, BRIDGE_TOKEN, WS_PORT } from "../config.js";
 import { INVALID_CLIENT_ERROR, NO_CLIENT_ERROR } from "./errors.js";
+import { recordSessionEvent } from "../session/recorder.js";
 
 /**
  * Check if the current instance is a secondary relay.
@@ -43,7 +44,7 @@ export async function relayToolToApi(
   try {
     const resp = await fetch(toolUrl, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...(BRIDGE_TOKEN ? { Authorization: `Bearer ${BRIDGE_TOKEN}` } : {}) },
       body: JSON.stringify({
         type,
         ...(activeClientId ? { clientId: activeClientId } : {}),
@@ -70,7 +71,7 @@ export async function relayToolToApi(
       while (Date.now() < deadline) {
         await new Promise((r) => setTimeout(r, 1000));
 
-        const progressResp = await fetch(progressUrl);
+        const progressResp = await fetch(progressUrl, { headers: BRIDGE_TOKEN ? { Authorization: `Bearer ${BRIDGE_TOKEN}` } : {} });
         const job = (await progressResp.json()) as Record<string, unknown>;
 
         if (job.status === "done") {
@@ -126,8 +127,10 @@ export async function sendAndWait(options: SendAndWaitOptions): Promise<ToolText
 
   if (callId === null) return NO_CLIENT_ERROR;
   if (callId === "INVALID_CLIENT") return INVALID_CLIENT_ERROR;
+  recordSessionEvent({ kind: "dispatch", tool: options.type, requestId: callId, data: options.data });
 
   const response = await GetResponseOfIdFromClient(callId, options.timeoutMs);
+  recordSessionEvent({ kind: "response", tool: options.type, requestId: callId, data: response });
 
   const failureField = options.failureField ?? "output";
 
@@ -149,6 +152,24 @@ export async function sendAndWait(options: SendAndWaitOptions): Promise<ToolText
   return { content: [{ type: "text", text }] };
 }
 
+export async function sendAndWaitJson<T = unknown>(
+  options: SendAndWaitOptions
+): Promise<{ response: ToolTextResponse; data?: T }> {
+  const response = await sendAndWait(options);
+  const text = response.content[0]?.text;
+  if (response.isError || !text) return { response };
+  try {
+    return { response, data: JSON.parse(text) as T };
+  } catch {
+    return {
+      response: {
+        content: [{ type: "text", text: `Client returned invalid JSON: ${text}` }],
+        isError: true,
+      },
+    };
+  }
+}
+
 export interface FireAndForgetOptions {
   type: string;
   data: Record<string, unknown>;
@@ -164,12 +185,13 @@ export function sendFireAndForget(options: FireAndForgetOptions): ToolTextRespon
     options.type,
     options.data,
     undefined,
-    getActiveClientId()
+    getActiveClientId(),
+    false
   );
 
   if (callId === null) return NO_CLIENT_ERROR;
   if (callId === "INVALID_CLIENT") return INVALID_CLIENT_ERROR;
+  recordSessionEvent({ kind: "dispatch", tool: options.type, requestId: callId, data: options.data });
 
   return { content: [{ type: "text", text: options.successMessage }] };
 }
-
